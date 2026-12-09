@@ -114,6 +114,84 @@ def test_add_without_note_reports_error(tmp_path, capsys):
     assert err.startswith("错误：")
 
 
+def test_list_prints_newest_first(tmp_path, capsys):
+    db = tmp_path / "ledger.db"
+    _run(db, "add", "1", "旧", "-c", "交通", "-d", "2026-11-30")
+    _run(db, "add", "2", "新一", "-c", "餐饮", "-d", "2026-12-01")
+    _run(db, "add", "3", "新二", "-c", "其他", "-d", "2026-12-01")
+    capsys.readouterr()
+
+    code = _run(db, "list")
+
+    out, err = capsys.readouterr()
+    assert code == 0
+    assert err == ""
+    assert out == (
+        "编号  日期  分类  金额(元)  说明\n"
+        "3  2026-12-01  其他  3.00  新二\n"
+        "2  2026-12-01  餐饮  2.00  新一\n"
+        "1  2026-11-30  交通  1.00  旧\n"
+    )
+
+
+def test_list_shows_at_most_ten_by_default(tmp_path, capsys):
+    db = tmp_path / "ledger.db"
+    for i in range(1, 13):
+        _run(db, "add", str(i), f"第{i}笔", "-d", "2026-12-01")
+    capsys.readouterr()
+
+    code = _run(db, "list")
+
+    out, err = capsys.readouterr()
+    lines = out.splitlines()
+    assert code == 0
+    assert err == ""
+    assert len(lines) == 11
+    assert lines[1].startswith("12  ")
+    assert lines[-1].startswith("3  ")
+
+
+def test_list_respects_limit(tmp_path, capsys):
+    db = tmp_path / "ledger.db"
+    for i in range(1, 4):
+        _run(db, "add", str(i), f"第{i}笔", "-d", "2026-12-0" + str(i))
+    capsys.readouterr()
+
+    code = _run(db, "list", "-n", "2")
+
+    out, err = capsys.readouterr()
+    assert code == 0
+    assert err == ""
+    assert out == (
+        "编号  日期  分类  金额(元)  说明\n"
+        "3  2026-12-03  其他  3.00  第3笔\n"
+        "2  2026-12-02  其他  2.00  第2笔\n"
+    )
+
+
+def test_list_empty_database(tmp_path, capsys):
+    db = tmp_path / "ledger.db"
+
+    code = _run(db, "list")
+
+    out, err = capsys.readouterr()
+    assert code == 0
+    assert err == ""
+    assert out == "还没有记录。\n"
+
+
+@pytest.mark.parametrize("limit", ["0", "-3", "abc", "1.5"])
+def test_list_rejects_bad_limit(tmp_path, capsys, limit):
+    db = tmp_path / "ledger.db"
+
+    code = _run(db, "list", "-n", limit)
+
+    out, err = capsys.readouterr()
+    assert code == 2
+    assert out == ""
+    assert err.startswith("错误：")
+
+
 def test_ledger_db_env_var_is_used(tmp_path, capsys, monkeypatch):
     db = tmp_path / "from-env.db"
     monkeypatch.setenv("LEDGER_DB", str(db))

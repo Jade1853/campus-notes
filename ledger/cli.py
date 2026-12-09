@@ -32,6 +32,17 @@ def _validate_date(text):
     return text
 
 
+def _positive_int(text):
+    """把 -n 的文本转成正整数，否则抛 argparse 的转换错误。"""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("条数必须是正整数") from None
+    if value <= 0:
+        raise argparse.ArgumentTypeError("条数必须是正整数")
+    return value
+
+
 def _cmd_add(args, conn):
     """处理 add 命令。"""
     if not args.note.strip():
@@ -52,6 +63,21 @@ def _cmd_add(args, conn):
     return 0
 
 
+def _cmd_list(args, conn):
+    """处理 list 命令。"""
+    records = store.list_recent(conn, args.limit)
+    if not records:
+        print("还没有记录。")
+        return 0
+    print("编号  日期  分类  金额(元)  说明")
+    for record in records:
+        print(
+            f"{record.id}  {record.date}  {record.category}"
+            f"  {format_cents(record.amount_cents)}  {record.note}"
+        )
+    return 0
+
+
 def _build_parser():
     parser = _Parser(prog="ledger", description="校园记账本")
     parser.add_argument(
@@ -69,6 +95,14 @@ def _build_parser():
     # 也允许 --db 写在子命令后面；默认值设为 SUPPRESS，避免覆盖全局参数。
     add_parser.add_argument("--db", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     add_parser.set_defaults(handler=_cmd_add)
+
+    list_parser = subparsers.add_parser("list", help="查看最近的记录")
+    list_parser.add_argument(
+        "-n", dest="limit", type=_positive_int, default=10, metavar="条数"
+    )
+    # 同样允许 --db 写在子命令后面。
+    list_parser.add_argument("--db", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    list_parser.set_defaults(handler=_cmd_list)
     return parser
 
 
