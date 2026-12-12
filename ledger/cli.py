@@ -7,7 +7,7 @@ import sqlite3
 import sys
 from datetime import date as _date
 
-from ledger import stats, store
+from ledger import exporter, stats, store
 from ledger.errors import LedgerError
 from ledger.money import format_cents, parse_amount
 
@@ -109,6 +109,15 @@ def _cmd_stats(args, conn):
     return 0
 
 
+def _cmd_export(args, conn):
+    """处理 export 命令。"""
+    month = _validate_month(args.month) if args.month is not None else None
+    records = store.list_all(conn)
+    count = exporter.export_csv(records, args.path, month=month)
+    print(f"已导出 {count} 条记录到 {args.path}")
+    return 0
+
+
 def _build_parser():
     parser = _Parser(prog="ledger", description="校园记账本")
     parser.add_argument(
@@ -140,6 +149,13 @@ def _build_parser():
     # 同样允许 --db 写在子命令后面。
     stats_parser.add_argument("--db", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     stats_parser.set_defaults(handler=_cmd_stats)
+
+    export_parser = subparsers.add_parser("export", help="导出 CSV")
+    export_parser.add_argument("path", metavar="文件路径")
+    export_parser.add_argument("-m", "--month", metavar="月份")
+    # 同样允许 --db 写在子命令后面。
+    export_parser.add_argument("--db", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    export_parser.set_defaults(handler=_cmd_export)
     return parser
 
 

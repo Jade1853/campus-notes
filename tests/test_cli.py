@@ -350,3 +350,94 @@ def test_python_m_ledger_entry_point(tmp_path):
     today = date.today().isoformat()
     assert result.stdout == f"已记录 #1：{today} 餐饮 12.50 元 午饭\n"
     assert result.stderr == ""
+
+
+def _export_rows(path):
+    import csv
+
+    with open(path, encoding="utf-8-sig", newline="") as handle:
+        return list(csv.reader(handle))
+
+
+def test_export_writes_csv_oldest_first(tmp_path, capsys):
+    db = tmp_path / "ledger.db"
+    _run(db, "add", "2", "新", "-c", "餐饮", "-d", "2026-12-01")
+    _run(db, "add", "1", "旧", "-c", "交通", "-d", "2026-11-30")
+    capsys.readouterr()
+    out = tmp_path / "out.csv"
+
+    code = _run(db, "export", str(out))
+
+    stdout, err = capsys.readouterr()
+    assert code == 0
+    assert err == ""
+    assert stdout == f"已导出 2 条记录到 {out}\n"
+    assert _export_rows(out) == [
+        ["日期", "分类", "金额(元)", "说明"],
+        ["2026-11-30", "交通", "1.00", "旧"],
+        ["2026-12-01", "餐饮", "2.00", "新"],
+    ]
+
+
+def test_export_filters_by_month(tmp_path, capsys):
+    db = tmp_path / "ledger.db"
+    _run(db, "add", "2", "新", "-c", "餐饮", "-d", "2026-12-01")
+    _run(db, "add", "1", "旧", "-c", "交通", "-d", "2026-11-30")
+    capsys.readouterr()
+    out = tmp_path / "out.csv"
+
+    code = _run(db, "export", str(out), "-m", "2026-12")
+
+    stdout, _ = capsys.readouterr()
+    assert code == 0
+    assert stdout == f"已导出 1 条记录到 {out}\n"
+    assert _export_rows(out) == [
+        ["日期", "分类", "金额(元)", "说明"],
+        ["2026-12-01", "餐饮", "2.00", "新"],
+    ]
+
+
+def test_export_overwrites_existing_file(tmp_path, capsys):
+    db = tmp_path / "ledger.db"
+    _run(db, "add", "2", "新", "-c", "餐饮", "-d", "2026-12-01")
+    capsys.readouterr()
+    out = tmp_path / "out.csv"
+    out.write_text("旧内容", encoding="utf-8")
+
+    code = _run(db, "export", str(out))
+
+    capsys.readouterr()
+    assert code == 0
+    assert _export_rows(out) == [
+        ["日期", "分类", "金额(元)", "说明"],
+        ["2026-12-01", "餐饮", "2.00", "新"],
+    ]
+
+
+def test_export_db_option_after_command(tmp_path, capsys):
+    db = tmp_path / "after.db"
+    cli.main(["add", "2", "新", "-d", "2026-12-01", "--db", str(db)])
+    out = tmp_path / "out.csv"
+
+    code = cli.main(["export", str(out), "--db", str(db)])
+
+    capsys.readouterr()
+    assert code == 0
+    assert _export_rows(out) == [
+        ["日期", "分类", "金额(元)", "说明"],
+        ["2026-12-01", "其他", "2.00", "新"],
+    ]
+
+
+@pytest.mark.parametrize("month", ["2026-13", "2026-00", "2026-1", "2026/12"])
+def test_export_rejects_bad_month(tmp_path, capsys, month):
+    db = tmp_path / "ledger.db"
+    out = tmp_path / "out.csv"
+
+    code = _run(db, "export", str(out), "-m", month)
+
+    stdout, err = capsys.readouterr()
+    assert code == 2
+    assert stdout == ""
+    assert err.startswith("错误：")
+    assert not out.exists()
