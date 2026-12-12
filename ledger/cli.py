@@ -7,11 +7,12 @@ import sqlite3
 import sys
 from datetime import date as _date
 
-from ledger import store
+from ledger import stats, store
 from ledger.errors import LedgerError
 from ledger.money import format_cents, parse_amount
 
 _DATE_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_MONTH_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}")
 
 
 class _Parser(argparse.ArgumentParser):
@@ -29,6 +30,18 @@ def _validate_date(text):
         _date.fromisoformat(text)
     except ValueError:
         raise LedgerError(f"日期不存在：{text}") from None
+    return text
+
+
+def _validate_month(text):
+    """校验月份是 YYYY-MM 且真实存在，返回原文本。"""
+    if not _MONTH_PATTERN.fullmatch(text):
+        raise LedgerError("月份格式不对，应为 YYYY-MM")
+    year, month = (int(part) for part in text.split("-"))
+    try:
+        _date(year, month, 1)
+    except ValueError:
+        raise LedgerError(f"月份不存在：{text}") from None
     return text
 
 
@@ -78,6 +91,24 @@ def _cmd_list(args, conn):
     return 0
 
 
+def _cmd_stats(args, conn):
+    """处理 stats 命令。"""
+    month = (
+        _validate_month(args.month)
+        if args.month is not None
+        else _date.today().strftime("%Y-%m")
+    )
+    records = store.list_all(conn)
+    count, total_cents = stats.sum_by_month(records, month)
+    if count == 0:
+        print(f"{month} 没有记录。")
+        return 0
+    print(f"{month} 共 {count} 笔，合计 {format_cents(total_cents)} 元")
+    for category, amount_cents in stats.sum_by_category(records, month).items():
+        print(f"{category}  {format_cents(amount_cents)} 元")
+    return 0
+
+
 def _build_parser():
     parser = _Parser(prog="ledger", description="校园记账本")
     parser.add_argument(
@@ -103,6 +134,12 @@ def _build_parser():
     # 同样允许 --db 写在子命令后面。
     list_parser.add_argument("--db", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     list_parser.set_defaults(handler=_cmd_list)
+
+    stats_parser = subparsers.add_parser("stats", help="按月统计")
+    stats_parser.add_argument("-m", "--month", metavar="月份")
+    # 同样允许 --db 写在子命令后面。
+    stats_parser.add_argument("--db", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    stats_parser.set_defaults(handler=_cmd_stats)
     return parser
 
 

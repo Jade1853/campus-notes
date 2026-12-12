@@ -192,6 +192,90 @@ def test_list_rejects_bad_limit(tmp_path, capsys, limit):
     assert err.startswith("错误：")
 
 
+def test_stats_prints_total_and_categories(tmp_path, capsys):
+    db = tmp_path / "ledger.db"
+    _run(db, "add", "20", "聚餐", "-c", "餐饮", "-d", "2026-12-01")
+    _run(db, "add", "10", "午饭", "-c", "餐饮", "-d", "2026-12-02")
+    _run(db, "add", "60", "买书", "-c", "学习", "-d", "2026-12-03")
+    _run(db, "add", "10", "地铁", "-c", "交通", "-d", "2026-11-30")
+    capsys.readouterr()
+
+    code = _run(db, "stats", "-m", "2026-12")
+
+    out, err = capsys.readouterr()
+    assert code == 0
+    assert err == ""
+    assert out == (
+        "2026-12 共 3 笔，合计 90.00 元\n"
+        "学习  60.00 元\n"
+        "餐饮  30.00 元\n"
+    )
+
+
+def test_stats_sorts_same_amount_by_category_name(tmp_path, capsys):
+    db = tmp_path / "ledger.db"
+    _run(db, "add", "5", "打车", "-c", "交通", "-d", "2026-12-01")
+    _run(db, "add", "5", "午饭", "-c", "餐饮", "-d", "2026-12-01")
+    _run(db, "add", "20", "日用品", "-c", "其他", "-d", "2026-12-01")
+    capsys.readouterr()
+
+    code = _run(db, "stats", "-m", "2026-12")
+
+    out, err = capsys.readouterr()
+    assert code == 0
+    assert err == ""
+    assert out == (
+        "2026-12 共 3 笔，合计 30.00 元\n"
+        "其他  20.00 元\n"
+        "交通  5.00 元\n"
+        "餐饮  5.00 元\n"
+    )
+
+
+def test_stats_defaults_to_current_month(tmp_path, capsys):
+    db = tmp_path / "ledger.db"
+    _run(db, "add", "5", "午饭", "-c", "餐饮")
+    capsys.readouterr()
+
+    code = _run(db, "stats")
+
+    out, err = capsys.readouterr()
+    this_month = date.today().strftime("%Y-%m")
+    assert code == 0
+    assert err == ""
+    assert out == (
+        f"{this_month} 共 1 笔，合计 5.00 元\n"
+        "餐饮  5.00 元\n"
+    )
+
+
+def test_stats_empty_month(tmp_path, capsys):
+    db = tmp_path / "ledger.db"
+    _run(db, "add", "5", "午饭", "-c", "餐饮", "-d", "2026-11-30")
+    capsys.readouterr()
+
+    code = _run(db, "stats", "-m", "2026-12")
+
+    out, err = capsys.readouterr()
+    assert code == 0
+    assert err == ""
+    assert out == "2026-12 没有记录。\n"
+
+
+@pytest.mark.parametrize(
+    "month", ["", "2026-1", "2026/12", "2026-13", "2026-00", "2026-12-01", "abc"]
+)
+def test_stats_rejects_bad_month(tmp_path, capsys, month):
+    db = tmp_path / "ledger.db"
+
+    code = _run(db, "stats", "-m", month)
+
+    out, err = capsys.readouterr()
+    assert code == 2
+    assert out == ""
+    assert err.startswith("错误：")
+
+
 def test_ledger_db_env_var_is_used(tmp_path, capsys, monkeypatch):
     db = tmp_path / "from-env.db"
     monkeypatch.setenv("LEDGER_DB", str(db))
